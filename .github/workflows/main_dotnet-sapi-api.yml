@@ -1,55 +1,64 @@
-# Docs for the Azure Web Apps Deploy action: https://github.com/Azure/webapps-deploy
-# More GitHub Actions for Azure: https://github.com/Azure/actions
-
-name: Build and deploy ASP.Net Core app to Azure Web App - dotnet-sapi-api
+name: Build and deploy API to Azure Web App
 
 on:
   push:
     branches:
-      - 'main'
-  workflow_dispatch:
+      - main
+  workflow_dispatch:   # lets you start it manually from the Actions tab
+
+env:
+  AZURE_WEBAPP_NAME: dotnet-sapi-api   # <-- CHANGE ME (App Service name, e.g. sapi-api)
+  API_PROJECT: WebApi/PartsOrderTracker.Api/PartsOrderTracker.Api.csproj
+  WORKER_PROJECT: Worker/PartsOrderTracker.Worker/PartsOrderTracker.Worker.csproj
+  DOTNET_VERSION: '10.0.x'
 
 jobs:
   build:
     runs-on: windows-latest
     permissions:
-      contents: read #This is required for actions/checkout
-
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up .NET Core
+      - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.x'
+          dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Build with dotnet
-        run: dotnet build --configuration Release
+      - name: Restore
+        run: dotnet restore ${{ env.API_PROJECT }}
 
-      - name: dotnet publish
-        run: dotnet publish -c Release -o "${{env.DOTNET_ROOT}}/myapp"
+      - name: Build
+        run: dotnet build ${{ env.API_PROJECT }} --configuration Release --no-restore
 
-      - name: Upload artifact for deployment job
+      - name: Publish
+        run: dotnet publish ${{ env.API_PROJECT }} -c Release --no-build -o ${{ github.workspace }}/publish
+
+      - name: Publish Worker as continuous WebJob
+        run: dotnet publish ${{ env.WORKER_PROJECT }} -c Release -o ${{ github.workspace }}/publish/App_Data/jobs/continuous/OrderWorker
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: .net-app
-          path: ${{env.DOTNET_ROOT}}/myapp
+          name: api-app
+          path: ${{ github.workspace }}/publish
 
   deploy:
     runs-on: windows-latest
     needs: build
-    
+    permissions:
+      id-token: write
+      contents: read
     steps:
-      - name: Download artifact from build job
+      - name: Download artifact
         uses: actions/download-artifact@v4
         with:
-          name: .net-app
-      
+          name: api-app
+          path: publish
+
       - name: Deploy to Azure Web App
-        id: deploy-to-webapp
         uses: azure/webapps-deploy@v3
         with:
-          app-name: 'dotnet-sapi-api'
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
           slot-name: 'Production'
-          package: .
-          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_F5D27DACF9BF42F19B24B3F656653BB7 }}
+          package: publish
